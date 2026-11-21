@@ -15,6 +15,7 @@ import { marketplaceRouter } from './routes/marketplace';
 import { agentsRouter } from './routes/agents';
 import { chatsRouter } from './routes/chats';
 import { settingsRouter } from './routes/settings';
+import { marketplaceAgentsRouter } from './routes/marketplaceAgents';
 import { APP_CONSTANTS } from './constants';
 
 // ─── OpenAPI spec ─────────────────────────────────────────────────────────────
@@ -876,6 +877,110 @@ const openApiSpec = {
         properties: {
           theme: { type: 'string', enum: ['system', 'light', 'dark'] },
           extra: { type: 'object' },
+        },
+      },
+      MarketplaceAgentAuthor: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          handle: { type: 'string', nullable: true },
+          display_name: { type: 'string' },
+        },
+      },
+      MarketplaceAgentToolDep: {
+        type: 'object',
+        properties: {
+          tool_id: { type: 'string', format: 'uuid' },
+          tool_name: { type: 'string' },
+          type: { type: 'string', enum: ['client', 'mcp'] },
+          connector_type: { type: 'string', nullable: true },
+          mcp_hosting_status: { type: 'string' },
+          requires_connector: { type: 'boolean' },
+          required_version: { type: 'integer', nullable: true },
+          is_installed: { type: 'boolean' },
+        },
+      },
+      MarketplaceAgentSummary: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          name: { type: 'string' },
+          slug: { type: 'string', example: 'alice/research-assistant' },
+          role: { type: 'string' },
+          description: { type: 'string' },
+          avatar_json: { type: 'object' },
+          category: { type: 'string' },
+          tags: { type: 'array', items: { type: 'string' } },
+          install_count: { type: 'integer' },
+          is_verified: { type: 'boolean' },
+          recommended_provider: { type: 'string', nullable: true },
+          recommended_model_id: { type: 'string', nullable: true },
+          tool_count: { type: 'integer' },
+          mcp_tool_count: { type: 'integer' },
+          client_tool_count: { type: 'integer' },
+          author: { $ref: '#/components/schemas/MarketplaceAgentAuthor' },
+          published_at: { type: 'string', format: 'date-time', nullable: true },
+        },
+      },
+      MarketplaceAgentDetail: {
+        type: 'object',
+        allOf: [{ $ref: '#/components/schemas/MarketplaceAgentSummary' }],
+        properties: {
+          system_prompt: { type: 'string' },
+          current_version_number: { type: 'integer' },
+          tool_dependencies: { type: 'array', items: { $ref: '#/components/schemas/MarketplaceAgentToolDep' } },
+        },
+      },
+      MarketplaceAgentInstallResponse: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean' },
+          agent: { type: 'object' },
+          auto_installed_tools: { type: 'array', items: { type: 'object' } },
+          already_owned_tools: { type: 'array', items: { type: 'object' } },
+          needs_connector_setup: { type: 'array', items: { type: 'object' } },
+          warning: { type: 'string', nullable: true },
+        },
+      },
+      PublishAgentInput: {
+        type: 'object',
+        required: ['source_agent_id'],
+        properties: {
+          source_agent_id: { type: 'string', format: 'uuid' },
+          category: {
+            type: 'string',
+            enum: [
+              'General',
+              'Research & Math',
+              'Software Engineering',
+              'Creative & Writing',
+              'Data Science',
+              'Customer Support',
+              'Quality & Security',
+            ],
+          },
+          tags: { type: 'array', items: { type: 'string' }, maxItems: 10 },
+          role: { type: 'string', maxLength: 120 },
+          description: { type: 'string', maxLength: 1000 },
+          changelog: { type: 'string', maxLength: 2000 },
+        },
+      },
+      AgentReportInput: {
+        type: 'object',
+        required: ['reason'],
+        properties: {
+          reason: { type: 'string', enum: ['malicious', 'broken', 'spam', 'other'] },
+          details: { type: 'string', maxLength: 1000 },
+        },
+      },
+      AdminAgentStatusInput: {
+        type: 'object',
+        required: ['status'],
+        'x-internal': true,
+        properties: {
+          status: { type: 'string', enum: ['draft', 'pending_review', 'published', 'archived'] },
+          is_verified: { type: 'boolean' },
+          changelog: { type: 'string', maxLength: 2000 },
         },
       },
     },
@@ -2720,6 +2825,155 @@ const openApiSpec = {
         },
       },
     },
+    '/marketplace/agents': {
+      get: {
+        tags: ['Marketplace Agents'],
+        summary: 'Browse published marketplace agents',
+        parameters: [
+          { name: 'q', in: 'query', schema: { type: 'string' } },
+          { name: 'category', in: 'query', schema: { type: 'string' } },
+          { name: 'tag', in: 'query', schema: { type: 'string' } },
+          { name: 'sort', in: 'query', schema: { type: 'string', enum: ['popular', 'recent', 'name'] } },
+          { name: 'cursor', in: 'query', schema: { type: 'string' } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20 } },
+        ],
+        responses: {
+          200: {
+            description: 'List of marketplace agents',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    success: { type: 'boolean' },
+                    agents: { type: 'array', items: { $ref: '#/components/schemas/MarketplaceAgentSummary' } },
+                    pagination: { type: 'object' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/marketplace/agents/{id_or_slug}': {
+      get: {
+        tags: ['Marketplace Agents'],
+        summary: 'Get full detail of a marketplace agent',
+        parameters: [{ name: 'id_or_slug', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: {
+            description: 'Marketplace agent detail',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceAgentDetail' } } },
+          },
+          404: {
+            description: 'Not found',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
+        },
+      },
+    },
+    '/marketplace/agents/{id}/install': {
+      post: {
+        tags: ['Marketplace Agents'],
+        summary: 'One-click import a marketplace agent',
+        security: [{ bearer: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          201: {
+            description: 'Agent imported',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceAgentInstallResponse' } } },
+          },
+          404: {
+            description: 'Not found',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
+        },
+      },
+    },
+    '/marketplace/agents/publish': {
+      post: {
+        tags: ['Marketplace Agents'],
+        summary: 'Submit a personal agent to the marketplace',
+        security: [{ bearer: [] }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/PublishAgentInput' } } },
+        },
+        responses: {
+          201: {
+            description: 'Submitted for review',
+            content: { 'application/json': { schema: { type: 'object' } } },
+          },
+          422: {
+            description: 'Tools not publicly available',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
+        },
+      },
+    },
+    '/marketplace/agents/{id}/status': {
+      patch: {
+        tags: ['Marketplace Agents (Admin)'],
+        summary: 'Promote or archive a marketplace agent (admin only)',
+        'x-internal': true,
+        security: [{ adminKey: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/AdminAgentStatusInput' } } },
+        },
+        responses: {
+          200: {
+            description: 'Status updated',
+            content: { 'application/json': { schema: { type: 'object' } } },
+          },
+          401: {
+            description: 'Admin auth required',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
+        },
+      },
+    },
+    '/marketplace/agents/{id}/versions': {
+      get: {
+        tags: ['Marketplace Agents'],
+        summary: 'Get version changelog for a marketplace agent',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          200: {
+            description: 'Version list',
+            content: { 'application/json': { schema: { type: 'object' } } },
+          },
+          404: {
+            description: 'Not found',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
+        },
+      },
+    },
+    '/marketplace/agents/{id}/report': {
+      post: {
+        tags: ['Marketplace Agents'],
+        summary: 'Report a marketplace agent',
+        security: [{ bearer: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/AgentReportInput' } } },
+        },
+        responses: {
+          200: {
+            description: 'Report received',
+            content: { 'application/json': { schema: { type: 'object' } } },
+          },
+          409: {
+            description: 'Duplicate report',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
+        },
+      },
+    },
   },
 };
 
@@ -2743,6 +2997,7 @@ export function createApp() {
   app.route('/admin/mcp', adminMcpRouter);
   app.route('/internal/mcp', internalMcpRouter);
   app.route('/marketplace', marketplaceRouter);
+  app.route('/marketplace', marketplaceAgentsRouter);
   app.route('/agents', agentsRouter);
   app.route('/chats', chatsRouter);
   app.route('/users/me/settings', settingsRouter);

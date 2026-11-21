@@ -227,6 +227,30 @@ agentsRouter.post(
              ON CONFLICT (agent_id, tool_id) DO UPDATE SET pinned_version = EXCLUDED.pinned_version`,
             [createdAgent.id, tool.tool_id, tool.pinned_version ?? null],
           );
+
+          // Auto-install client marketplace tools when first attached to an agent
+          const toolMeta = await client.query<{ type: string; status: string; current_version_id: string }>(
+            `SELECT type, status, current_version_id FROM public.tools WHERE id = $1 LIMIT 1`,
+            [tool.tool_id],
+          );
+          if (toolMeta.rows.length > 0) {
+            const { type, status, current_version_id } = toolMeta.rows[0];
+            if (type === 'client' && ['registered', 'verified'].includes(status) && current_version_id) {
+              const installRes = await client.query(
+                `INSERT INTO public.tool_installs (user_id, tool_id, pinned_version_id, installed_at)
+                 VALUES ($1, $2, $3, now())
+                 ON CONFLICT (user_id, tool_id) DO NOTHING
+                 RETURNING *`,
+                [user.id, tool.tool_id, current_version_id],
+              );
+              if (installRes.rows.length > 0) {
+                await client.query(
+                  `UPDATE public.tools SET install_count = install_count + 1 WHERE id = $1`,
+                  [tool.tool_id],
+                );
+              }
+            }
+          }
         }
       }
 
@@ -481,6 +505,30 @@ agentsRouter.patch(
              ON CONFLICT (agent_id, tool_id) DO UPDATE SET pinned_version = EXCLUDED.pinned_version`,
             [agentId, tool.tool_id, tool.pinned_version ?? null],
           );
+
+          // Auto-install client marketplace tools when first attached to an agent
+          const toolMeta = await client.query<{ type: string; status: string; current_version_id: string }>(
+            `SELECT type, status, current_version_id FROM public.tools WHERE id = $1 LIMIT 1`,
+            [tool.tool_id],
+          );
+          if (toolMeta.rows.length > 0) {
+            const { type, status, current_version_id } = toolMeta.rows[0];
+            if (type === 'client' && ['registered', 'verified'].includes(status) && current_version_id) {
+              const installRes = await client.query(
+                `INSERT INTO public.tool_installs (user_id, tool_id, pinned_version_id, installed_at)
+                 VALUES ($1, $2, $3, now())
+                 ON CONFLICT (user_id, tool_id) DO NOTHING
+                 RETURNING *`,
+                [user.id, tool.tool_id, current_version_id],
+              );
+              if (installRes.rows.length > 0) {
+                await client.query(
+                  `UPDATE public.tools SET install_count = install_count + 1 WHERE id = $1`,
+                  [tool.tool_id],
+                );
+              }
+            }
+          }
         }
       }
 

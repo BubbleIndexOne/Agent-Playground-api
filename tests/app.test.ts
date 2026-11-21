@@ -80,6 +80,13 @@ describe('application factory', () => {
       '/chats/{id}/messages',
       '/chats/{id}/messages/{messageId}',
       '/users/me/settings',
+      '/marketplace/agents',
+      '/marketplace/agents/{id_or_slug}',
+      '/marketplace/agents/{id}/install',
+      '/marketplace/agents/publish',
+      '/marketplace/agents/{id}/status',
+      '/marketplace/agents/{id}/versions',
+      '/marketplace/agents/{id}/report',
     ]);
     expect(spec.paths['/auth/me'].get.security).toEqual([{ bearer: [] }]);
     expect(spec.paths['/auth/signup'].post.responses).toMatchObject({

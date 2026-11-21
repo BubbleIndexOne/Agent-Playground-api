@@ -142,6 +142,7 @@ describe('Agents Routes (/agents)', () => {
         }) // preset lookup
         .mockResolvedValueOnce({ rows: [sampleAgentRow] }) // insert agent
         .mockResolvedValueOnce({ rows: [] }) // insert tool
+        .mockResolvedValueOnce({ rows: [] }) // select toolMeta (no auto-install)
         .mockResolvedValueOnce({ rows: [sampleToolRow] }); // fetch tools
 
       const payload = {
@@ -244,6 +245,7 @@ describe('Agents Routes (/agents)', () => {
         .mockResolvedValueOnce({ rows: [updatedAgent] }) // update agent
         .mockResolvedValueOnce({ rows: [] }) // delete tools
         .mockResolvedValueOnce({ rows: [] }) // insert tools
+        .mockResolvedValueOnce({ rows: [] }) // select toolMeta (no auto-install)
         .mockResolvedValueOnce({ rows: [sampleToolRow] }); // fetch tools
 
       const res = await app.request(`/agents/${sampleAgentRow.id}`, {
@@ -261,6 +263,44 @@ describe('Agents Routes (/agents)', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.name).toBe('Dr. Elena Vance (Updated)');
+    });
+
+    it('auto-installs client marketplace tool and increments install_count on attachment', async () => {
+      const updatedAgent = { ...sampleAgentRow, name: 'Dr. Elena Vance' };
+      dbMocks.query
+        .mockResolvedValueOnce({ rows: [{ id: sampleAgentRow.id }] }) // check existence
+        .mockResolvedValueOnce({ rows: [updatedAgent] }) // update agent
+        .mockResolvedValueOnce({ rows: [] }) // delete tools
+        .mockResolvedValueOnce({ rows: [] }) // insert tools
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              type: 'client',
+              status: 'registered',
+              current_version_id: 'tool-version-uuid-1',
+            },
+          ],
+        }) // toolMeta lookup
+        .mockResolvedValueOnce({ rows: [{ tool_id: sampleToolRow.tool_id }] }) // INSERT tool_installs (new row)
+        .mockResolvedValueOnce({ rows: [] }) // UPDATE tools SET install_count = install_count + 1
+        .mockResolvedValueOnce({ rows: [sampleToolRow] }); // fetch tools
+
+      const res = await app.request(`/agents/${sampleAgentRow.id}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: 'Bearer valid.jwt.token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          attached_tools: [{ tool_id: sampleToolRow.tool_id, pinned_version: 1 }],
+        }),
+      });
+
+      expect(res.status).toBe(200);
+      expect(dbMocks.query).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE public.tools SET install_count = install_count + 1'),
+        [sampleToolRow.tool_id],
+      );
     });
 
     it('returns 404 if agent to update does not exist', async () => {
