@@ -376,12 +376,13 @@ marketplaceRouter.post(
         tool_id: string;
         pinned_version_id: string;
         installed_at: string;
+        is_inserted?: boolean;
       }>(
         `INSERT INTO public.tool_installs (user_id, tool_id, pinned_version_id, installed_at)
          VALUES ($1, $2, $3, now())
          ON CONFLICT (user_id, tool_id)
          DO UPDATE SET pinned_version_id = excluded.pinned_version_id, installed_at = now()
-         RETURNING user_id, tool_id, pinned_version_id, installed_at`,
+         RETURNING user_id, tool_id, pinned_version_id, installed_at, (xmax = 0) AS is_inserted`,
         [user.id, toolId, targetVersionId],
       );
     } catch (err: any) {
@@ -389,15 +390,22 @@ marketplaceRouter.post(
       throw new HTTPException(500, { message: 'Database error installing tool' });
     }
 
-    // Increment install_count atomically
-    await query(
-      `UPDATE public.tools SET install_count = coalesce(install_count, 0) + 1 WHERE id = $1`,
-      [toolId],
-    ).catch(() => {});
+    const isNewInstall = result.rows[0]?.is_inserted !== false;
+
+    // Increment install_count atomically only for genuine new installations
+    if (isNewInstall) {
+      await query(
+        `UPDATE public.tools SET install_count = coalesce(install_count, 0) + 1 WHERE id = $1`,
+        [toolId],
+      ).catch(() => {});
+    }
 
     return c.json({
       success: true,
-      message: `Tool ${tool.name} successfully installed`,
+      message: isNewInstall
+        ? `Tool ${tool.name} successfully installed`
+        : `Tool ${tool.name} is already installed`,
+      already_installed: !isNewInstall,
       install: result.rows[0],
     });
   },
