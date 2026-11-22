@@ -5,6 +5,7 @@
     "target": "ES2022",
     "lib": ["ES2022", "DOM"],
     "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "strict": false,

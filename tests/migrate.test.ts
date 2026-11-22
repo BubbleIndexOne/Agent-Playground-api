@@ -3,15 +3,10 @@ import path from 'path';
 import vm from 'vm';
 import { fileURLToPath } from 'url';
 import { describe, expect, it, vi } from 'vitest';
+import { ProcessExit } from './helpers/ProcessExit';
 
 const scriptPath = fileURLToPath(new URL('../scripts/migrate.js', import.meta.url));
 const scriptSource = readFileSync(scriptPath, 'utf8');
-
-class ProcessExit extends Error {
-  constructor(readonly code: number) {
-    super(`process.exit(${code})`);
-  }
-}
 
 interface RunOptions {
   env?: Record<string, string>;

@@ -1,47 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Hono } from 'hono';
-import { HTTPException } from 'hono/http-exception';
 
-// Mock database query
 const dbMocks = vi.hoisted(() => ({
   query: vi.fn(),
 }));
 
-vi.mock('../../src/services/database', () => ({
-  query: dbMocks.query,
-}));
-
-// Mock JWT
 const jwtMocks = vi.hoisted(() => ({
   verifyAccessToken: vi.fn(),
 }));
 
-vi.mock('../../src/services/jwt', () => ({
+vi.mock('../../../src/services/database', () => ({
+  query: dbMocks.query,
+}));
+
+vi.mock('../../../src/services/jwt', () => ({
   verifyAccessToken: jwtMocks.verifyAccessToken,
 }));
 
-import { modelPresetsRouter } from '../../src/routes/modelPresets';
-import { DEFAULT_MODEL_CONFIGS } from '../../src/constants';
+import { DEFAULT_MODEL_CONFIGS } from '../../../src/constants';
+import { createModelPresetsApp, mockUser } from './modelPresets.fixtures';
 
-function createModelPresetsApp() {
-  const app = new Hono();
-  app.route('/model-presets', modelPresetsRouter);
-  app.onError((error, c) => {
-    if (error instanceof HTTPException) {
-      return c.json({ statusCode: error.status, message: error.message }, error.status);
-    }
-    return c.json({ statusCode: 500, message: (error as Error).message }, 500);
-  });
-  return app;
-}
-
-const mockUser = {
-  id: 'user-uuid-preset-111',
-  sub: 'user-uuid-preset-111',
-  email: 'preset.user@example.com',
-};
-
-describe('Model Presets Routes (/model-presets)', () => {
+describe('Model Presets CRUD Routes (/model-presets)', () => {
   let app: ReturnType<typeof createModelPresetsApp>;
 
   beforeEach(() => {
@@ -95,16 +73,15 @@ describe('Model Presets Routes (/model-presets)', () => {
         provider: 'openai',
         model_id: 'gpt-4o',
         params: {
-          temperature: 0.2, // non-default -> should be kept
-          topP: 1.0,        // default -> should be pruned
-          topK: 40,         // default -> should be pruned
-          presencePenalty: 0.0, // default -> should be pruned
-          frequencyPenalty: 0.0, // default -> should be pruned
-          maxOutputTokens: 2048, // custom -> kept
+          temperature: 0.2,
+          topP: 1.0,
+          topK: 40,
+          presencePenalty: 0.0,
+          frequencyPenalty: 0.0,
+          maxOutputTokens: 2048,
         },
       };
 
-      // Mock database returning the stored sparse delta
       dbMocks.query.mockResolvedValueOnce({
         rows: [
           {
@@ -134,7 +111,6 @@ describe('Model Presets Routes (/model-presets)', () => {
       const body = await res.json();
       expect(body.success).toBe(true);
 
-      // Verify that database received sparse delta (topP and penalties pruned)
       const [sql, params] = dbMocks.query.mock.calls[0];
       expect(sql).toContain('INSERT INTO public.model_presets');
       const savedDelta = JSON.parse(params[4]);
@@ -144,7 +120,6 @@ describe('Model Presets Routes (/model-presets)', () => {
       });
       expect(savedDelta.topP).toBeUndefined();
 
-      // Verify response returns fully hydrated configuration
       expect(body.preset.params).toEqual({
         temperature: 0.2,
         topP: DEFAULT_MODEL_CONFIGS.topP,
@@ -235,145 +210,6 @@ describe('Model Presets Routes (/model-presets)', () => {
       const body = await res.json();
       expect(body.preset.params.temperature).toBe(0.1);
       expect(body.preset.params.topK).toBe(DEFAULT_MODEL_CONFIGS.topK);
-    });
-  });
-
-  describe('PATCH /model-presets/:id', () => {
-    it('returns 404 for invalid UUID format', async () => {
-      const res = await app.request('/model-presets/invalid-uuid', {
-        method: 'PATCH',
-        headers: {
-          Authorization: 'Bearer valid.jwt.token',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ name: 'New Name' }),
-      });
-      expect(res.status).toBe(404);
-    });
-
-    it('updates preset parameters with sparse delta re-pruning', async () => {
-      const validId = '33333333-3333-4333-8333-333333333333';
-      // 1. Existence check mock
-      dbMocks.query.mockResolvedValueOnce({
-        rows: [{ id: validId, provider: 'openai', params_json: {} }],
-      });
-
-      // 2. Update execution mock
-      dbMocks.query.mockResolvedValueOnce({
-        rows: [
-          {
-            id: validId,
-            owner_id: mockUser.id,
-            name: 'Updated Name',
-            provider: 'openai',
-            model_id: 'gpt-4o',
-            params_json: { temperature: 0.5 },
-            is_archived: false,
-            created_at: '2026-10-03T12:00:00Z',
-            updated_at: '2026-10-03T12:05:00Z',
-          },
-        ],
-      });
-
-      const res = await app.request(`/model-presets/${validId}`, {
-        method: 'PATCH',
-        headers: {
-          Authorization: 'Bearer valid.jwt.token',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          name: 'Updated Name',
-          params: { temperature: 0.5, topP: 1.0 }, // topP is default -> pruned
-        }),
-      });
-
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.preset.name).toBe('Updated Name');
-      expect(body.preset.params.temperature).toBe(0.5);
-
-      const [updateSql, updateParams] = dbMocks.query.mock.calls[1];
-      expect(updateSql).toContain('UPDATE public.model_presets');
-      expect(updateSql).toContain('AND is_archived = false');
-      expect(updateParams).toContain(JSON.stringify({ temperature: 0.5 }));
-    });
-
-    it('merges new partial params with existing sparse delta and deletes null keys', async () => {
-      const validId = '44444444-4444-4444-8444-444444444444';
-      dbMocks.query.mockResolvedValueOnce({
-        rows: [
-          {
-            id: validId,
-            provider: 'anthropic',
-            params_json: { temperature: 0.25, maxOutputTokens: 2048, seed: 100 },
-          },
-        ],
-      });
-
-      dbMocks.query.mockResolvedValueOnce({
-        rows: [
-          {
-            id: validId,
-            owner_id: mockUser.id,
-            name: 'Anthropic Preset',
-            provider: 'anthropic',
-            model_id: 'claude-3-7-sonnet-latest',
-            params_json: { temperature: 0.5, maxOutputTokens: 2048 },
-            is_archived: false,
-            created_at: '2026-10-03T12:00:00Z',
-            updated_at: '2026-10-03T12:05:00Z',
-          },
-        ],
-      });
-
-      const res = await app.request(`/model-presets/${validId}`, {
-        method: 'PATCH',
-        headers: {
-          Authorization: 'Bearer valid.jwt.token',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          params: { temperature: 0.5, seed: null }, // seed: null deletes seed from delta
-        }),
-      });
-
-      expect(res.status).toBe(200);
-      const [, updateParams] = dbMocks.query.mock.calls[1];
-      const savedDelta = JSON.parse(updateParams[0]);
-      expect(savedDelta).toEqual({
-        temperature: 0.5,
-        maxOutputTokens: 2048,
-      });
-      expect(savedDelta.seed).toBeUndefined();
-    });
-
-    it('validates existing parameters against new provider when provider changes without params', async () => {
-      const validId = '55555555-5555-4555-8555-555555555555';
-      // Existing preset on OpenAI with temperature 1.5 (invalid for Anthropic)
-      dbMocks.query.mockResolvedValueOnce({
-        rows: [
-          {
-            id: validId,
-            provider: 'openai',
-            params_json: { temperature: 1.5 },
-          },
-        ],
-      });
-
-      const res = await app.request(`/model-presets/${validId}`, {
-        method: 'PATCH',
-        headers: {
-          Authorization: 'Bearer valid.jwt.token',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          provider: 'anthropic',
-        }),
-      });
-
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.message).toContain('Anthropic temperature must be between 0.0 and 1.0');
     });
   });
 
