@@ -11,6 +11,8 @@ import {
 
 export const marketplaceReviewsRouter = new Hono();
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function normalizeTargetType(raw: string): ReviewTargetType {
   const lower = raw.toLowerCase();
   if (lower === 'tool' || lower === 'tools') return 'tool';
@@ -18,6 +20,38 @@ function normalizeTargetType(raw: string): ReviewTargetType {
   throw new HTTPException(400, {
     message: `Invalid review target type '${raw}'. Must be 'tool' or 'agent'.`,
   });
+}
+
+async function resolveTarget(
+  targetType: ReviewTargetType,
+  targetId: string,
+): Promise<{ id: string; name: string; rating_avg: string | number; rating_count: number }> {
+  const isUuid = UUID_REGEX.test(targetId);
+  let res;
+
+  if (targetType === 'tool') {
+    res = await query<{ id: string; name: string; rating_avg: string | number; rating_count: number }>(
+      isUuid
+        ? `SELECT id, name, rating_avg, rating_count FROM public.tools WHERE id = $1 LIMIT 1`
+        : `SELECT id, name, rating_avg, rating_count FROM public.tools WHERE name = $1 LIMIT 1`,
+      [targetId],
+    );
+  } else {
+    res = await query<{ id: string; name: string; rating_avg: string | number; rating_count: number }>(
+      isUuid
+        ? `SELECT id, name, rating_avg, rating_count FROM public.marketplace_agents WHERE id = $1 LIMIT 1`
+        : `SELECT id, name, rating_avg, rating_count FROM public.marketplace_agents WHERE slug = $1 OR name ILIKE $1 LIMIT 1`,
+      [targetId],
+    );
+  }
+
+  const row = res.rows[0];
+  if (!row) {
+    throw new HTTPException(404, {
+      message: `${targetType === 'tool' ? 'Tool' : 'Marketplace agent'} not found`,
+    });
+  }
+  return row;
 }
 
 // ─── 1. GET /:targetType/:id/reviews ──────────────────────────────────────────
@@ -35,26 +69,8 @@ marketplaceReviewsRouter.get(
     const { sort, cursor, limit } = c.req.valid('query');
 
     // 1. Verify target exists and fetch aggregate ratings
-    let targetRow: { id: string; name: string; rating_avg: string | number; rating_count: number } | null = null;
-    if (targetType === 'tool') {
-      const res = await query<{ id: string; name: string; rating_avg: string | number; rating_count: number }>(
-        `SELECT id, name, rating_avg, rating_count FROM public.tools WHERE id = $1 LIMIT 1`,
-        [targetId],
-      );
-      targetRow = res.rows[0] ?? null;
-    } else {
-      const res = await query<{ id: string; name: string; rating_avg: string | number; rating_count: number }>(
-        `SELECT id, name, rating_avg, rating_count FROM public.marketplace_agents WHERE id = $1 LIMIT 1`,
-        [targetId],
-      );
-      targetRow = res.rows[0] ?? null;
-    }
-
-    if (!targetRow) {
-      throw new HTTPException(404, {
-        message: `${targetType === 'tool' ? 'Tool' : 'Marketplace agent'} not found`,
-      });
-    }
+    const targetRow = await resolveTarget(targetType, targetId);
+    const resolvedTargetId = targetRow.id;
 
     // 2. Fetch rating distribution
     const distRes = await query<{ rating: number; count: string | number }>(
@@ -62,7 +78,7 @@ marketplaceReviewsRouter.get(
        FROM public.marketplace_reviews
        WHERE target_type = $1 AND target_id = $2
        GROUP BY rating`,
-      [targetType, targetId],
+      [targetType, resolvedTargetId],
     );
 
     const distribution: Record<string, number> = { '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 };
@@ -72,7 +88,7 @@ marketplaceReviewsRouter.get(
 
     // 3. Fetch reviews with author profile
     const conditions = ['r.target_type = $1', 'r.target_id = $2'];
-    const params: any[] = [targetType, targetId];
+    const params: any[] = [targetType, resolvedTargetId];
     let p = 3;
 
     if (cursor) {

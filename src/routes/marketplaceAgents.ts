@@ -134,6 +134,8 @@ marketplaceAgentsRouter.get(
         ma.category,
         ma.tags,
         ma.install_count,
+        coalesce(ma.rating_avg, 0) as rating_avg,
+        coalesce(ma.rating_count, 0) as rating_count,
         ma.is_verified,
         ma.recommended_provider,
         ma.recommended_model_id,
@@ -166,6 +168,8 @@ marketplaceAgentsRouter.get(
       category: string;
       tags: string[];
       install_count: number;
+      rating_avg?: string | number;
+      rating_count?: number;
       is_verified: boolean;
       recommended_provider: string | null;
       recommended_model_id: string | null;
@@ -203,6 +207,8 @@ marketplaceAgentsRouter.get(
       category: r.category,
       tags: r.tags ?? [],
       install_count: Number(r.install_count ?? 0),
+      rating_avg: Number(r.rating_avg ?? 0),
+      rating_count: Number(r.rating_count ?? 0),
       is_verified: Boolean(r.is_verified),
       recommended_provider: r.recommended_provider ?? null,
       recommended_model_id: r.recommended_model_id ?? null,
@@ -500,7 +506,9 @@ marketplaceAgentsRouter.get('/agents/:idOrSlug{.+}', async (c) => {
   }>(
     `SELECT
        ma.id, ma.name, ma.slug, ma.role, ma.description, ma.avatar_json,
-       ma.category, ma.tags, ma.install_count, ma.is_verified,
+       ma.category, ma.tags, ma.install_count,
+       coalesce(ma.rating_avg, 0) as rating_avg, coalesce(ma.rating_count, 0) as rating_count,
+       ma.is_verified,
        ma.recommended_provider, ma.recommended_model_id,
        ma.current_version_number, ma.system_prompt, ma.status,
        ma.owner_id, ma.published_at, ma.created_at,
@@ -571,6 +579,8 @@ marketplaceAgentsRouter.get('/agents/:idOrSlug{.+}', async (c) => {
       category: ma.category,
       tags: ma.tags ?? [],
       install_count: Number(ma.install_count ?? 0),
+      rating_avg: Number((ma as any).rating_avg ?? 0),
+      rating_count: Number((ma as any).rating_count ?? 0),
       is_verified: Boolean(ma.is_verified),
       recommended_provider: ma.recommended_provider ?? null,
       recommended_model_id: ma.recommended_model_id ?? null,

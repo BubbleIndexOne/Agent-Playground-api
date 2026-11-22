@@ -106,6 +106,7 @@ marketplaceRouter.get(
       const sql = `
         SELECT t.id, t.owner_id, t.name, t.description, t.type, t.connector_type,
                t.visibility, t.slug, t.tags, t.install_count,
+               coalesce(t.rating_avg, 0) as rating_avg, coalesce(t.rating_count, 0) as rating_count,
                t.allow_client_execution, t.is_mcp_hosted, t.mcp_hosting_status,
                t.created_at, t.updated_at,
                p.handle as author_handle, p.display_name as author_name,
@@ -172,6 +173,8 @@ marketplaceRouter.get(
       connector_type: t.connector_type || null,
       tags: t.tags || [],
       install_count: t.install_count || 0,
+      rating_avg: Number(t.rating_avg ?? 0),
+      rating_count: Number(t.rating_count ?? 0),
       is_installed: installedToolIds.has(t.id),
       allow_client_execution: Boolean(t.allow_client_execution),
       is_mcp_hosted: Boolean(t.is_mcp_hosted),
@@ -216,6 +219,7 @@ marketplaceRouter.get('/tools/:idOrSlug{.+}', async (c) => {
     result = await query(
       `SELECT t.id, t.owner_id, t.name, t.description, t.type, t.connector_type,
               t.visibility, t.slug, t.tags, t.install_count,
+              coalesce(t.rating_avg, 0) as rating_avg, coalesce(t.rating_count, 0) as rating_count,
               t.allow_client_execution, t.is_mcp_hosted, t.mcp_hosting_status,
               t.is_archived, t.status, t.current_version_id, t.created_at, t.updated_at,
               p.handle as author_handle, p.display_name as author_name,
@@ -304,6 +308,8 @@ marketplaceRouter.get('/tools/:idOrSlug{.+}', async (c) => {
       connector_type: tool.connector_type || null,
       tags: tool.tags || [],
       install_count: tool.install_count || 0,
+      rating_avg: Number(tool.rating_avg ?? 0),
+      rating_count: Number(tool.rating_count ?? 0),
       is_installed: isInstalled,
       pinned_version_number: pinnedVersionNumber,
       allow_client_execution: Boolean(tool.allow_client_execution),
