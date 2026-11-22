@@ -16,6 +16,7 @@ import { agentsRouter } from './routes/agents';
 import { chatsRouter } from './routes/chats';
 import { settingsRouter } from './routes/settings';
 import { marketplaceAgentsRouter } from './routes/marketplaceAgents';
+import { marketplaceReviewsRouter } from './routes/marketplaceReviews';
 import { APP_CONSTANTS } from './constants';
 
 // ─── OpenAPI spec ─────────────────────────────────────────────────────────────
@@ -981,6 +982,71 @@ const openApiSpec = {
           status: { type: 'string', enum: ['draft', 'pending_review', 'published', 'archived'] },
           is_verified: { type: 'boolean' },
           changelog: { type: 'string', maxLength: 2000 },
+        },
+      },
+      SubmitReviewInput: {
+        type: 'object',
+        required: ['rating'],
+        properties: {
+          rating: { type: 'integer', minimum: 1, maximum: 5, example: 5 },
+          title: { type: 'string', maxLength: 120, example: 'Essential tool for data analysis' },
+          comment: { type: 'string', maxLength: 2000, example: 'Extremely reliable and well documented.' },
+        },
+      },
+      MarketplaceReviewAuthor: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          handle: { type: 'string', nullable: true },
+          display_name: { type: 'string', nullable: true },
+        },
+      },
+      MarketplaceReviewItem: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          rating: { type: 'integer', minimum: 1, maximum: 5 },
+          title: { type: 'string' },
+          comment: { type: 'string' },
+          is_verified_installer: { type: 'boolean' },
+          created_at: { type: 'string', format: 'date-time' },
+          updated_at: { type: 'string', format: 'date-time' },
+          author: { $ref: '#/components/schemas/MarketplaceReviewAuthor' },
+        },
+      },
+      MarketplaceReviewsResponse: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean', example: true },
+          rating_summary: {
+            type: 'object',
+            properties: {
+              rating_avg: { type: 'number', example: 4.8 },
+              rating_count: { type: 'integer', example: 12 },
+              distribution: {
+                type: 'object',
+                properties: {
+                  '1': { type: 'integer' },
+                  '2': { type: 'integer' },
+                  '3': { type: 'integer' },
+                  '4': { type: 'integer' },
+                  '5': { type: 'integer' },
+                },
+              },
+            },
+          },
+          reviews: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/MarketplaceReviewItem' },
+          },
+          pagination: {
+            type: 'object',
+            properties: {
+              limit: { type: 'integer' },
+              has_more: { type: 'boolean' },
+              next_cursor: { type: 'string', nullable: true },
+            },
+          },
         },
       },
     },
@@ -2974,6 +3040,93 @@ const openApiSpec = {
         },
       },
     },
+    '/marketplace/{targetType}/{id}/reviews': {
+      get: {
+        tags: ['Marketplace Reviews'],
+        summary: 'List reviews and rating distribution for a tool or marketplace agent',
+        parameters: [
+          { name: 'targetType', in: 'path', required: true, schema: { type: 'string', enum: ['tool', 'agent'] } },
+          { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+          { name: 'sort', in: 'query', schema: { type: 'string', enum: ['recent', 'highest', 'lowest'] } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20 } },
+          { name: 'cursor', in: 'query', schema: { type: 'string' } },
+        ],
+        responses: {
+          200: {
+            description: 'Review list and rating summary',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/MarketplaceReviewsResponse' } } },
+          },
+          400: {
+            description: 'Invalid query or target type',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
+          404: {
+            description: 'Target not found',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
+        },
+      },
+      post: {
+        tags: ['Marketplace Reviews'],
+        summary: 'Submit or update a review (verified installers only)',
+        security: [{ bearer: [] }],
+        parameters: [
+          { name: 'targetType', in: 'path', required: true, schema: { type: 'string', enum: ['tool', 'agent'] } },
+          { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+        ],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/SubmitReviewInput' } } },
+        },
+        responses: {
+          201: {
+            description: 'Review submitted',
+            content: { 'application/json': { schema: { type: 'object' } } },
+          },
+          400: {
+            description: 'Validation error',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
+          401: {
+            description: 'Unauthorized',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
+          403: {
+            description: 'Forbidden - user must install tool or agent first',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
+          404: {
+            description: 'Target not found',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
+        },
+      },
+    },
+    '/marketplace/{targetType}/{id}/reviews/mine': {
+      delete: {
+        tags: ['Marketplace Reviews'],
+        summary: 'Delete current user review',
+        security: [{ bearer: [] }],
+        parameters: [
+          { name: 'targetType', in: 'path', required: true, schema: { type: 'string', enum: ['tool', 'agent'] } },
+          { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+        ],
+        responses: {
+          200: {
+            description: 'Review deleted',
+            content: { 'application/json': { schema: { type: 'object' } } },
+          },
+          401: {
+            description: 'Unauthorized',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
+          404: {
+            description: 'Review not found',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+          },
+        },
+      },
+    },
   },
 };
 
@@ -2998,6 +3151,7 @@ export function createApp() {
   app.route('/internal/mcp', internalMcpRouter);
   app.route('/marketplace', marketplaceRouter);
   app.route('/marketplace', marketplaceAgentsRouter);
+  app.route('/marketplace', marketplaceReviewsRouter);
   app.route('/agents', agentsRouter);
   app.route('/chats', chatsRouter);
   app.route('/users/me/settings', settingsRouter);

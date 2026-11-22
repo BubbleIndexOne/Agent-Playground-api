@@ -87,6 +87,8 @@ describe('application factory', () => {
       '/marketplace/agents/{id}/status',
       '/marketplace/agents/{id}/versions',
       '/marketplace/agents/{id}/report',
+      '/marketplace/{targetType}/{id}/reviews',
+      '/marketplace/{targetType}/{id}/reviews/mine',
     ]);
     expect(spec.paths['/auth/me'].get.security).toEqual([{ bearer: [] }]);
     expect(spec.paths['/auth/signup'].post.responses).toMatchObject({
