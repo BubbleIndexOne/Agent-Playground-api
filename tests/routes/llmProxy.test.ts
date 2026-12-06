@@ -204,4 +204,39 @@ describe('LLM Key-Injecting Proxy Routes (/llm/:provider/*)', () => {
       [mockUser.id, 'anthropic']
     );
   });
+
+  it('forwards deepseek /v1/chat/completions with Bearer header injected from vault', async () => {
+    const deepseekKey = 'sk-deepseek-live-secret-999999';
+    const aad = `${mockUser.id}:model_provider:deepseek`;
+    const encrypted = await encryptVaultPayload(
+      JSON.stringify({ apiKey: deepseekKey }),
+      DEFAULT_DEV_VAULT_KEY,
+      aad
+    );
+
+    dbMocks.query.mockResolvedValueOnce({
+      rows: [{ encrypted_payload: encrypted }],
+    });
+
+    (fetch as any).mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: 'ds_1', choices: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    const res = await app.request('/llm/deepseek/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer valid.jwt.token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ model: 'deepseek-chat', messages: [] }),
+    });
+
+    expect(res.status).toBe(200);
+    const [fetchUrl, fetchOptions] = (fetch as any).mock.calls[0];
+    expect(fetchUrl).toBe('https://api.deepseek.com/v1/chat/completions');
+    expect(fetchOptions.headers.get('Authorization')).toBe(`Bearer ${deepseekKey}`);
+  });
 });

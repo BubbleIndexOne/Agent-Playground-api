@@ -1,8 +1,7 @@
 import { query } from './database';
 import {
-  CONNECTOR_SCHEMAS,
+  CONNECTOR_CONFIGS,
   generateConnectorPreview,
-  SUPPORTED_CONNECTOR_TYPES,
   SupportedConnectorType,
 } from '../schemas/connectors';
 import { encryptVaultPayload, decryptVaultPayload, DEFAULT_DEV_VAULT_KEY } from '../utils/vault';
@@ -30,37 +29,11 @@ export async function testConnectorConnection(
   type: SupportedConnectorType,
   data: Record<string, any>,
 ): Promise<{ ok: boolean; message: string; details?: any }> {
-  if (type === 'slack') {
-    try {
-      const res = await fetch('https://slack.com/api/auth.test', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${data.botToken}`,
-          'Content-Type': 'application/json',
-        },
-      });
-      const body: any = await res.json().catch(() => ({}));
-      if (body.ok) {
-        return {
-          ok: true,
-          message: 'Slack connection verified successfully',
-          details: { team: body.team, user: body.user, team_id: body.team_id },
-        };
-      }
-      return { ok: false, message: `Slack verification failed: ${body.error || 'invalid_auth'}` };
-    } catch (err: any) {
-      return { ok: false, message: `Failed to contact Slack API: ${err.message}` };
-    }
+  const config = CONNECTOR_CONFIGS[type];
+  if (!config) {
+    return { ok: true, message: 'Configuration validated' };
   }
-
-  if (type === 'postgres') {
-    if (!data.host || !data.database || !data.user || !data.password) {
-      return { ok: false, message: 'Incomplete postgres parameters' };
-    }
-    return { ok: true, message: 'Postgres credential structure validated' };
-  }
-
-  return { ok: true, message: 'Configuration validated' };
+  return config.verify(data);
 }
 
 export async function listUserConnectors(userId: string) {

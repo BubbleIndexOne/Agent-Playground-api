@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CONNECTOR_CONFIGS,
   PostgresCredentialSchema,
   SlackCredentialSchema,
   generateConnectorPreview,
@@ -66,6 +67,11 @@ describe('Connector Schemas & Preview Generation', () => {
       const preview = generateConnectorPreview('slack', data);
       expect(preview).toBe('xoxb-••••abcd');
       expect(preview).not.toContain('9988776655');
+    });
+
+    it('falls back cleanly for unknown connector types via registry', () => {
+      expect(Object.keys(CONNECTOR_CONFIGS)).toEqual([...SUPPORTED_CONNECTOR_TYPES]);
+      expect(generateConnectorPreview('notion', {})).toBe('notion ••••');
     });
   });
 });

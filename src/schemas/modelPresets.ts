@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { DEFAULT_MODEL_CONFIGS } from '../constants';
+import { DEFAULT_MODEL_CONFIGS, SUPPORTED_MODEL_PROVIDERS } from '../constants';
 
-export const SUPPORTED_PROVIDERS = ['anthropic', 'openai', 'google', 'all'] as const;
+export const SUPPORTED_PROVIDERS = [...SUPPORTED_MODEL_PROVIDERS, 'all'] as const;
 export type SupportedProvider = (typeof SUPPORTED_PROVIDERS)[number];
 
 export const REASONING_LEVELS = [

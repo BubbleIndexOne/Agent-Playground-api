@@ -62,7 +62,12 @@ export const AttachedToolInputSchema = z.object({
 
 export type AttachedToolInput = z.infer<typeof AttachedToolInputSchema>;
 
-export const ConnectorTypeSchema = z.enum(['postgres', 'slack']);
+export const ConnectorTypeSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[a-z0-9][a-z0-9_-]*$/, 'Connector type must be a valid slug');
 export type ConnectorType = z.infer<typeof ConnectorTypeSchema>;
 
 // ─── Agent Request Schemas ────────────────────────────────────────────────────
