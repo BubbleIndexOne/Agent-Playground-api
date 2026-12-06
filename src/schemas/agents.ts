@@ -73,7 +73,13 @@ export const CreateAgentSchema = z.object({
   description: z.string().trim().max(500, 'Description must not exceed 500 characters').default(''),
   system_prompt: z.string().default(''),
   source_preset_id: z.string().uuid('source_preset_id must be a valid UUID').nullable().optional(),
-  model_provider: z.enum(['google', 'openai', 'anthropic', 'deepseek']).optional(),
+  model_provider: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9][a-z0-9_-]*$/)
+    .optional(),
   model_id: z.string().min(1).optional(),
   model_params: z.record(z.unknown()).default({}),
   avatar: BlobbieConfigSchema.optional(),
@@ -94,7 +100,13 @@ export const UpdateAgentSchema = z.object({
   description: z.string().trim().max(500, 'Description must not exceed 500 characters').optional(),
   system_prompt: z.string().optional(),
   source_preset_id: z.string().uuid('source_preset_id must be a valid UUID').nullable().optional(),
-  model_provider: z.enum(['google', 'openai', 'anthropic', 'deepseek']).optional(),
+  model_provider: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9][a-z0-9_-]*$/)
+    .optional(),
   model_id: z.string().min(1).optional(),
   model_params: z.record(z.unknown()).optional(),
   avatar: BlobbieConfigSchema.optional(),
